@@ -15,6 +15,9 @@ const CANDLE_LIMIT = 240;
 
 let localApiAvailable = null;
 
+/** Static hosts (GitHub Pages) have no /api route, so skip the probe there. */
+const staticHost = /\.github\.io$/i.test(location.hostname) || location.protocol === 'file:';
+
 function sanitizeCandles(candles) {
   const valid = candles.filter(
     ({ o, h, l, c }) => [o, h, l, c].every((value) => Number.isFinite(value) && value > 0) && h >= l,
@@ -120,7 +123,7 @@ async function localQuotes(symbols) {
 export async function fetchQuotes(symbols) {
   if (!symbols.length) return [];
 
-  if (localApiAvailable !== false) {
+  if (!staticHost && localApiAvailable !== false) {
     try {
       const quotes = await localQuotes(symbols);
       localApiAvailable = true;
