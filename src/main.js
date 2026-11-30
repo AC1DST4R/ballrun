@@ -65,7 +65,7 @@ function setTone(el, value) {
  * ------------------------------------------------------------------ */
 
 function loadPrefs() {
-  const fallback = { theme: 'dark', perPage: 24 };
+  const fallback = { theme: 'dark', perPage: 24, cookie: false };
   try {
     const raw = localStorage.getItem(PREF_KEY);
     if (!raw) return fallback;
@@ -74,6 +74,7 @@ function loadPrefs() {
     return {
       theme: saved?.theme === 'light' ? 'light' : 'dark',
       perPage: PER_PAGE_OPTIONS.includes(perPage) ? perPage : 24,
+      cookie: Boolean(saved?.cookie),
     };
   } catch {
     return fallback;
@@ -284,7 +285,118 @@ function sparkline(candles) {
   </svg>`;
 }
 
+const DATE_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const TIME_FMT = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+
+/** "Nov 30, 2026 at 12:19 PM" for a Yahoo timestamp (seconds, sometimes ms). */
+function stampOf(t) {
+  if (!Number.isFinite(t)) return '';
+  const date = new Date(t > 1e12 ? t : t * 1000);
+  return `${DATE_FMT.format(date)} at ${TIME_FMT.format(date)}`;
+}
+
+let sheetChartGeom = null;
+let indexChartGeom = null;
+
+function hideChartHovers() {
+  document.querySelectorAll('.chart-tip').forEach((tip) => {
+    tip.hidden = true;
+  });
+  document.querySelectorAll('.hover-layer').forEach((layer) => layer.setAttribute('opacity', '0'));
+}
+
+/** Nearest sample to a time, for the multi-line index chart. */
+function nearestSample(points, t) {
+  let best = null;
+  let bestGap = Infinity;
+  for (const point of points) {
+    const gap = Math.abs(point.t - t);
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = point;
+    }
+  }
+  return best;
+}
+
+function showTip(container, leftPct, html) {
+  const tip = container.querySelector('.chart-tip');
+  if (!tip) return;
+  tip.hidden = false;
+  tip.innerHTML = html;
+  tip.style.left = `${Math.min(88, Math.max(12, leftPct)).toFixed(2)}%`;
+}
+
+function updateSheetHover(event, container) {
+  const geom = sheetChartGeom;
+  if (!geom) return;
+  const svg = container.querySelector('svg');
+  if (!svg) return;
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width) return;
+
+  const x = ((event.clientX - rect.left) / rect.width) * geom.W;
+  const index = Math.max(0, Math.min(geom.data.length - 1, Math.round((x - geom.padX) / geom.slot - 0.5)));
+  const candle = geom.data[index];
+  const cx = geom.padX + geom.slot * (index + 0.5);
+  const cy = geom.yAt(candle.c);
+
+  const layer = svg.querySelector('.hover-layer');
+  if (!layer) return;
+  layer.setAttribute('opacity', '1');
+  const cross = layer.querySelector('.hover-cross');
+  cross.setAttribute('x1', cx);
+  cross.setAttribute('x2', cx);
+  const rule = layer.querySelector('.hover-rule');
+  rule.setAttribute('y1', cy);
+  rule.setAttribute('y2', cy);
+  const dot = layer.querySelector('.hover-dot');
+  dot.setAttribute('cx', cx);
+  dot.setAttribute('cy', cy);
+
+  showTip(
+    container,
+    (cx / geom.W) * 100,
+    `<span class="tip-time">${stampOf(candle.t)}</span><span class="tip-price">${fmtMoney(candle.c)}</span>`,
+  );
+}
+
+function updateIndexHover(event, container) {
+  const geom = indexChartGeom;
+  if (!geom) return;
+  const svg = container.querySelector('svg');
+  if (!svg) return;
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width) return;
+
+  const x = ((event.clientX - rect.left) / rect.width) * geom.W;
+  const cx = Math.min(geom.padX + geom.plotW, Math.max(geom.padX, x));
+  const t = geom.minT + ((cx - geom.padX) / geom.plotW) * geom.spanT;
+
+  const layer = svg.querySelector('.hover-layer');
+  if (!layer) return;
+  layer.setAttribute('opacity', '1');
+  const cross = layer.querySelector('.hover-cross');
+  cross.setAttribute('x1', cx);
+  cross.setAttribute('x2', cx);
+
+  geom.series.forEach((line, i) => {
+    const dot = svg.querySelector(`.idx-dot[data-idx="${i}"]`);
+    const point = nearestSample(line.points, t);
+    if (!dot || !point) return;
+    dot.setAttribute('cx', geom.xAt(point.t).toFixed(1));
+    dot.setAttribute('cy', geom.yAt(point.v).toFixed(1));
+  });
+
+  showTip(
+    container,
+    (cx / geom.W) * 100,
+    `<span class="tip-time">${stampOf(t)}</span><span class="tip-sub">${geom.series.length} stocks</span>`,
+  );
+}
+
 function chartSvg(candles) {
+  sheetChartGeom = null;
   const clean = usableCandles(candles);
   if (clean.length < 2) {
     return '<div class="chart-empty">Waiting for live data…</div>';
@@ -309,6 +421,7 @@ function chartSvg(candles) {
   const slot = plotW / data.length;
   const xAt = (i) => padX + slot * (i + 0.5);
   const yAt = (price) => padTop + (1 - (price - min) / span) * plotH;
+  sheetChartGeom = { data, W, padX, slot, yAt };
 
   const grid = [0, 0.5, 1]
     .map((fraction) => {
@@ -354,7 +467,13 @@ function chartSvg(candles) {
     ${labels}
     <line class="last-line ${tone}" x1="${padX}" x2="${W - padX}" y1="${lastY}" y2="${lastY}" />
     <g class="${tone}">${body}</g>
-  </svg>`;
+    <g class="hover-layer" opacity="0">
+      <line class="hover-rule" x1="${padX}" x2="${W - padX}" y1="0" y2="0" />
+      <line class="hover-cross" x1="0" x2="0" y1="${padTop}" y2="${padTop + plotH}" />
+      <circle class="hover-dot" cx="0" cy="0" r="3.4" />
+    </g>
+  </svg>
+  <div class="chart-tip" hidden></div>`;
 }
 
 /* ------------------------------------------------------------------ *
@@ -425,6 +544,14 @@ function marketHtml() {
 
       <p class="list-meta" id="search-count"></p>
 
+      ${prefs.cookie ? cookieBoardHtml() : marketTableHtml()}
+
+      <p class="fineprint">Quotes from Yahoo Finance and may be delayed by exchange rules. The money in this game is pretend.</p>
+    </section>`;
+}
+
+function marketTableHtml() {
+  return `
       <div class="card table-wrap">
         <table class="table">
           <thead>
@@ -439,10 +566,159 @@ function marketHtml() {
           </thead>
           <tbody id="market-body"></tbody>
         </table>
-      </div>
+      </div>`;
+}
 
-      <p class="fineprint">Quotes from Yahoo Finance and may be delayed by exchange rules. The money in this game is pretend.</p>
-    </section>`;
+function cookieBoardHtml() {
+  return `
+      <div class="ck-wall" id="cookie-wall"></div>
+
+      <div class="card index-card">
+        <div class="index-head">
+          <span class="index-title">Doug-Jones Index</span>
+          <span class="index-sub">Every stock on the wall · change since the previous close</span>
+        </div>
+        <div class="index-chart" id="index-chart"><div class="chart-empty">Waiting for live data…</div></div>
+      </div>`;
+}
+
+const CK_COLORS = [
+  '#3ddc84',
+  '#6cc6ff',
+  '#d8ff45',
+  '#ffb347',
+  '#b98cff',
+  '#ff8fb1',
+  '#4de2c0',
+  '#ffa07a',
+  '#9ae66e',
+  '#f0d264',
+  '#7aa2ff',
+  '#ff7a5c',
+];
+
+function ckCardHtml(stock) {
+  const symbol = escapeHtml(stock.symbol);
+  const quick = (side, mode, label) =>
+    `<button type="button" class="ck-btn${side === 'sell' ? ' sell' : ''}" data-ck-${side}="${symbol}" data-ck-qty="${mode}">${label}</button>`;
+  return `
+    <article class="ck-card js-row" data-symbol="${symbol}">
+      <div class="ck-head">
+        <button class="ck-sym" type="button" data-trade="${symbol}" title="Open the ${symbol} chart">${symbol}</button>
+        <span class="ck-pct" data-field="change">—</span>
+        <span class="ck-price" data-field="price">—</span>
+      </div>
+      <div class="ck-mid">
+        <span class="ck-value">value: <b data-field="posvalue">$0.00</b></span>
+        <span class="ck-spark" data-field="spark"><span class="spark-empty"></span></span>
+      </div>
+      <p class="ck-owned">stock: <b data-field="count">0</b></p>
+      <div class="ck-actions">
+        <div class="ck-row">
+          <span class="ck-label">Buy</span>
+          ${quick('buy', 1, '1')}${quick('buy', 10, '10')}${quick('buy', 100, '100')}${quick('buy', 'max', 'Max')}
+        </div>
+        <div class="ck-row">
+          <span class="ck-label sell">Sell</span>
+          ${quick('sell', 1, '1')}${quick('sell', 10, '10')}${quick('sell', 100, '100')}${quick('sell', 'all', 'All')}
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderCookieWall(rows) {
+  const wall = $('#cookie-wall');
+  if (!wall) return;
+  wall.innerHTML = rows.length
+    ? rows.map(ckCardHtml).join('')
+    : `<p class="ck-empty">No stocks match “${escapeHtml(query.trim())}”. Try a symbol like AAPL.</p>`;
+}
+
+function renderIndexChart(rows) {
+  const el = $('#index-chart');
+  if (!el) return;
+
+  const series = [];
+  for (const stock of rows) {
+    const quote = quoteFor(stock.symbol);
+    const candles = usableCandles(quote?.candles);
+    if (!quote || candles.length < 2) continue;
+    const base = quote.prevClose > 0 ? quote.prevClose : candles[0].c;
+    const step = Math.max(1, Math.floor(candles.length / 140));
+    const points = [];
+    for (let i = 0; i < candles.length; i += step) {
+      const candle = candles[i];
+      points.push({ t: candle.t, v: (candle.c - base) / base });
+    }
+    series.push({ symbol: stock.symbol, points });
+  }
+
+  if (!series.length) {
+    indexChartGeom = null;
+    el.innerHTML = '<div class="chart-empty">Waiting for live data…</div>';
+    return;
+  }
+
+  const W = 1000;
+  const H = 300;
+  const padX = 6;
+  const padTop = 14;
+  const padBottom = 14;
+  const plotW = W - padX * 2;
+  const plotH = H - padTop - padBottom;
+
+  let minT = Infinity;
+  let maxT = -Infinity;
+  let minV = 0;
+  let maxV = 0;
+  for (const line of series) {
+    for (const point of line.points) {
+      if (point.t < minT) minT = point.t;
+      if (point.t > maxT) maxT = point.t;
+      if (point.v < minV) minV = point.v;
+      if (point.v > maxV) maxV = point.v;
+    }
+  }
+  if (maxV - minV < 0.004) {
+    const mid = (maxV + minV) / 2;
+    minV = mid - 0.002;
+    maxV = mid + 0.002;
+  }
+  const spanT = Math.max(1, maxT - minT);
+  const spanV = maxV - minV || 1;
+  const xAt = (t) => padX + ((t - minT) / spanT) * plotW;
+  const yAt = (v) => padTop + (1 - (v - minV) / spanV) * plotH;
+
+  const zeroY = yAt(0).toFixed(1);
+  const paths = series
+    .map((line, i) => {
+      const d = line.points
+        .map((point, j) => `${j === 0 ? 'M' : 'L'} ${xAt(point.t).toFixed(1)} ${yAt(point.v).toFixed(1)}`)
+        .join(' ');
+      return `<path class="idx-line" d="${d}" stroke="${CK_COLORS[i % CK_COLORS.length]}" />`;
+    })
+    .join('');
+
+  const dots = series
+    .map(
+      (line, i) =>
+        `<circle class="hover-dot idx-dot" data-idx="${i}" r="2.8" cx="0" cy="0" fill="${CK_COLORS[i % CK_COLORS.length]}" />`,
+    )
+    .join('');
+
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Doug-Jones Index">
+    <line class="grid-line" x1="${padX}" x2="${W - padX}" y1="${zeroY}" y2="${zeroY}" stroke-dasharray="4 4" />
+    <text class="axis-label" x="${padX + 4}" y="${padTop + 8}">${fmtPct(maxV)}</text>
+    <text class="axis-label" x="${padX + 4}" y="${H - 4}">${fmtPct(minV)}</text>
+    ${paths}
+    <g class="hover-layer" opacity="0">
+      <line class="hover-cross" x1="0" x2="0" y1="${padTop}" y2="${padTop + plotH}" />
+      ${dots}
+    </g>
+  </svg>
+  <div class="chart-tip" hidden></div>`;
+
+  indexChartGeom = { series, W, padX, plotW, plotH, minT, spanT, xAt, yAt };
 }
 
 function portfolioHtml() {
@@ -539,6 +815,19 @@ function settingsHtml() {
         </div>
 
         <div class="card settings-card">
+          <h2>Cookie Clicker Stocks</h2>
+          <p>
+            Turn the Market into a wall of clicker tiles — sparkline, your stock count and one-click Buy and Sell —
+            with a big shared index chart underneath.
+          </p>
+          <label class="switch">
+            <input type="checkbox" id="cookie-mode" ${prefs.cookie ? 'checked' : ''} />
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            <span class="switch-label">Cookie Clicker Stocks</span>
+          </label>
+        </div>
+
+        <div class="card settings-card">
           <h2>Stocks per tab</h2>
           <p>How many stocks appear in the Market list and in search results.</p>
           <div class="segmented" role="group" aria-label="Stocks per tab">
@@ -604,6 +893,12 @@ function updateRow(row) {
 
   const ownedEl = field('owned');
   if (ownedEl) ownedEl.textContent = holding ? `${fmtShares(holding.shares)} sh` : '—';
+
+  const countEl = field('count');
+  if (countEl) countEl.textContent = holding ? fmtShares(holding.shares) : '0';
+
+  const posEl = field('posvalue');
+  if (posEl) posEl.textContent = fmtMoney(price !== null && holding ? price * holding.shares : 0);
 
   if (!holding) return;
 
@@ -693,6 +988,7 @@ function renderAll() {
   updateSummary();
   if (sheetSymbol) updateSheet();
   updateStatus();
+  if (prefs.cookie && $('#cookie-wall')) renderIndexChart(searchResults().rows);
 }
 
 /* ------------------------------------------------------------------ *
@@ -700,15 +996,18 @@ function renderAll() {
  * ------------------------------------------------------------------ */
 
 function renderMarketRows() {
-  const body = $('#market-body');
-  if (!body) return;
-
   const { rows, total } = searchResults();
 
-  if (!rows.length) {
-    body.innerHTML = `<tr><td colspan="6" class="no-results">No stocks match “${escapeHtml(query.trim())}”. Try a symbol like AAPL.</td></tr>`;
+  if (prefs.cookie) {
+    renderCookieWall(rows);
   } else {
-    body.innerHTML = rows.map(marketRowHtml).join('');
+    const body = $('#market-body');
+    if (!body) return;
+    if (!rows.length) {
+      body.innerHTML = `<tr><td colspan="6" class="no-results">No stocks match “${escapeHtml(query.trim())}”. Try a symbol like AAPL.</td></tr>`;
+    } else {
+      body.innerHTML = rows.map(marketRowHtml).join('');
+    }
   }
 
   const count = $('#search-count');
@@ -868,6 +1167,51 @@ function updateSheet() {
   renderChart();
 }
 
+/** Sell some of a position at the live price. Returns what the trade realised. */
+function sellShares(symbol, qty) {
+  const price = priceOf(symbol);
+  const holding = state.holdings[symbol];
+  const sellQty = Math.min(qty, holding.shares);
+  const proceeds = round2(price * sellQty);
+  const costOut = round2((holding.cost / holding.shares) * sellQty);
+  const realised = proceeds - costOut;
+
+  state.cash = round2(state.cash + proceeds);
+  holding.cost = Math.max(0, round2(holding.cost - costOut));
+  holding.shares = roundShares(holding.shares - sellQty);
+  if (holding.shares <= 0) delete state.holdings[symbol];
+
+  return { shares: sellQty, price, proceeds, realised };
+}
+
+/** One-click trade from a cookie tile. */
+function quickTrade(symbol, side, amount) {
+  const price = priceOf(symbol);
+  if (price === null) return toast('Live price unavailable — try again in a moment.');
+
+  const owned = state.holdings[symbol]?.shares || 0;
+
+  if (side === 'buy') {
+    const shares = amount === 'max' ? Math.floor(state.cash / price) : Number(amount) || 0;
+    if (shares <= 0) return toast(`Not enough cash to buy a share of ${symbol}.`);
+    const cost = round2(price * shares);
+    if (cost > state.cash + 0.001) {
+      return toast(`That costs ${fmtMoney(cost)} and you only have ${fmtMoney(state.cash)}.`);
+    }
+    buyShares(symbol, shares, cost, `Bought ${shares} ${symbol} at ${fmtMoney(price)} for ${fmtMoney(cost)}.`);
+    return;
+  }
+
+  if (owned <= 0) return toast(`You do not own any ${symbol} yet.`);
+  const shares = amount === 'all' ? owned : Math.min(Number(amount) || 0, owned);
+  if (shares <= 0) return toast(`Choose how many ${symbol} shares to sell.`);
+
+  const sale = sellShares(symbol, shares);
+  afterTrade(
+    `Sold ${fmtShares(sale.shares)} ${symbol} at ${fmtMoney(sale.price)} for ${fmtMoney(sale.proceeds)} — ${fmtSignedMoney(sale.realised)} realised.`,
+  );
+}
+
 function buyShares(symbol, shares, cost, note) {
   state.cash = round2(state.cash - cost);
   const holding = state.holdings[symbol] || { shares: 0, cost: 0 };
@@ -935,18 +1279,9 @@ function doSell() {
     return message(`You only own ${fmtShares(holding.shares)} shares.`);
   }
 
-  const sellQty = Math.min(qty, holding.shares);
-  const proceeds = round2(price * sellQty);
-  const costOut = round2((holding.cost / holding.shares) * sellQty);
-  const realised = proceeds - costOut;
-
-  state.cash = round2(state.cash + proceeds);
-  holding.cost = Math.max(0, round2(holding.cost - costOut));
-  holding.shares = roundShares(holding.shares - sellQty);
-  if (holding.shares <= 0) delete state.holdings[symbol];
-
+  const sale = sellShares(symbol, qty);
   afterTrade(
-    `Sold ${fmtShares(sellQty)} ${symbol} at ${fmtMoney(price)} for ${fmtMoney(proceeds)} — ${fmtSignedMoney(realised)} realised.`,
+    `Sold ${fmtShares(sale.shares)} ${symbol} at ${fmtMoney(sale.price)} for ${fmtMoney(sale.proceeds)} — ${fmtSignedMoney(sale.realised)} realised.`,
   );
 }
 
@@ -985,6 +1320,13 @@ function setTheme(theme) {
   document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.themeChoice === prefs.theme);
   });
+}
+
+function setCookieMode(on) {
+  prefs.cookie = Boolean(on);
+  savePrefs();
+  if (currentRoute() === 'market') render();
+  toast(prefs.cookie ? 'Cookie Clicker Stocks on — buy and sell straight from the wall.' : 'Cookie Clicker Stocks off.');
 }
 
 function setPerPage(value) {
@@ -1039,10 +1381,52 @@ document.addEventListener('input', (event) => {
   }, 180);
 });
 
+document.addEventListener('change', (event) => {
+  if (event.target.id === 'cookie-mode') setCookieMode(event.target.checked);
+});
+
+document.addEventListener(
+  'pointermove',
+  (event) => {
+    const indexEl = event.target.closest?.('#index-chart');
+    if (indexEl) {
+      updateIndexHover(event, indexEl);
+      return;
+    }
+    const sheetEl = event.target.closest?.('#sheet-chart');
+    if (sheetEl) {
+      updateSheetHover(event, sheetEl);
+      return;
+    }
+    if (document.querySelector('.chart-tip:not([hidden])')) hideChartHovers();
+  },
+  { passive: true },
+);
+
+document.addEventListener(
+  'pointerleave',
+  (event) => {
+    if (event.target.closest?.('#sheet-chart, #index-chart')) hideChartHovers();
+  },
+  true,
+);
+
 document.addEventListener('click', (event) => {
   const tradeBtn = event.target.closest('[data-trade]');
   if (tradeBtn) {
     openSheet(tradeBtn.dataset.trade);
+    return;
+  }
+
+  const ckBuy = event.target.closest('[data-ck-buy]');
+  if (ckBuy) {
+    quickTrade(ckBuy.dataset.ckBuy, 'buy', ckBuy.dataset.ckQty);
+    return;
+  }
+
+  const ckSell = event.target.closest('[data-ck-sell]');
+  if (ckSell) {
+    quickTrade(ckSell.dataset.ckSell, 'sell', ckSell.dataset.ckQty);
     return;
   }
 

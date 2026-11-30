@@ -36,6 +36,7 @@
   --grid: rgba(255, 255, 255, 0.06);
   --focus-ring: rgba(216, 255, 69, 0.4);
   --sheet-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+  --ck-gold: #ffcf5c;
   --radius: 16px;
   color-scheme: dark;
 }
@@ -74,6 +75,7 @@
   --grid: rgba(20, 26, 15, 0.09);
   --focus-ring: rgba(120, 150, 20, 0.3);
   --sheet-shadow: 0 24px 70px rgba(28, 36, 18, 0.18);
+  --ck-gold: #93650a;
   color-scheme: light;
 }
 
@@ -917,6 +919,7 @@ body.sheet-open {
 }
 
 .chart {
+  position: relative;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--inset);
@@ -1185,4 +1188,336 @@ body.sheet-open {
     width: 100%;
     border-radius: 20px 20px 0 0;
   }
+}
+
+/* ---------- Cookie Clicker Stocks ---------- */
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+  width: fit-content;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch-track {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--inset);
+  border: 1px solid var(--line-2);
+  transition: background 0.16s, border-color 0.16s;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.16s, background 0.16s;
+}
+
+.switch input:checked + .switch-track {
+  background: var(--accent);
+  border-color: transparent;
+}
+
+.switch input:checked + .switch-track .switch-thumb {
+  transform: translateX(20px);
+  background: var(--on-accent);
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.switch-label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.ck-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 10px;
+}
+
+.ck-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 9px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.ck-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ck-sym {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  color: var(--ck-gold);
+  cursor: pointer;
+}
+
+.ck-sym:hover {
+  text-decoration: underline;
+}
+
+.ck-pct {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-price {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ck-mid {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+
+.ck-value {
+  font-size: 10.5px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.ck-value b {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.ck-spark {
+  display: inline-flex;
+  margin-left: auto;
+}
+
+.ck-spark .spark {
+  width: 62px;
+  height: 24px;
+}
+
+.ck-spark .spark-empty {
+  width: 62px;
+}
+
+.ck-owned {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-owned b {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.ck-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 1px;
+}
+
+.ck-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ck-label {
+  width: 26px;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--up);
+}
+
+.ck-label.sell {
+  color: var(--down);
+}
+
+.ck-btn {
+  flex: 1;
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 4px 0;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.ck-btn:hover {
+  background: var(--raise);
+  border-color: var(--line-hover);
+}
+
+.ck-btn:active {
+  transform: translateY(1px);
+}
+
+.ck-btn.sell {
+  color: var(--down);
+}
+
+.ck-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 24px 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.index-card {
+  margin-top: 12px;
+  padding: 14px 16px 16px;
+}
+
+.index-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.index-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+}
+
+.index-sub {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+.index-chart {
+  position: relative;
+  padding: 4px 2px 2px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--inset);
+}
+
+.index-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.idx-line {
+  fill: none;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+/* ---------- Chart hover readout ---------- */
+
+.chart-tip {
+  position: absolute;
+  top: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--raise);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.chart-tip[hidden] {
+  display: none;
+}
+
+.tip-time {
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tip-price {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.tip-sub {
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.hover-cross {
+  stroke: var(--text);
+  stroke-width: 1;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.hover-rule {
+  stroke: var(--text);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.32;
+  pointer-events: none;
+}
+
+.hover-dot {
+  fill: var(--accent);
+  stroke: var(--panel);
+  stroke-width: 1.6;
+  pointer-events: none;
 }

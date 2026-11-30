@@ -13,8 +13,13 @@ dollar amount. Progress and settings are saved in the browser.
 - **Trade sheet** — live intraday chart (1-minute bars) with a line or
   candlestick view, previous close and day range, share trading and a
   **Custom Invest** dollar amount that buys fractional shares.
-- **Settings** — dark and light themes, how many stocks appear per list, and
-  demo deposits from the saved card `VISA •••• 3381` (no money is charged).
+- **Settings** — dark and light themes, how many stocks appear per list, a
+  **Cookie Clicker Stocks** mode, and demo deposits from the saved card
+  `VISA •••• 3381` (no money is charged).
+- **Cookie Clicker Stocks** — turns the Market into a wall of clicker tiles:
+  sparkline, price, stock count and one-click Buy/Sell (1, 10, 100, Max/All),
+  plus a Doug-Jones Index chart of every tile. Hover any chart for a crosshair
+  readout of the price and time.
 
 ## Run locally
 
